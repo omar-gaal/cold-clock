@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>24h Ice Cream Timer</title>
+    <style>
+      :root {
+        --gap: 16px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial,
+          sans-serif;
+        margin: 0;
+        padding: 32px 20px;
+        display: grid;
+        place-items: start center;
+        gap: var(--gap);
+        background: #0b0b0c;
+        color: #f4f4f5;
+      }
+      main {
+        width: min(680px, 100%);
+        display: grid;
+        gap: 18px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 1.75rem;
+        letter-spacing: 0.2px;
+      }
+      p.hint {
+        margin: 0;
+        opacity: 0.75;
+        font-size: 0.95rem;
+      }
+      .card {
+        background: #141416;
+        border: 1px solid #212125;
+        border-radius: 14px;
+        padding: 18px;
+        display: grid;
+        gap: 14px;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+        background: #1b1b1f;
+        border: 1px solid #2a2a31;
+        border-radius: 12px;
+        padding: 12px 14px;
+      }
+      button {
+        cursor: pointer;
+        transition: transform 0.04s ease, background 0.2s ease,
+          border-color 0.2s ease;
+      }
+      button:hover {
+        background: #202028;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      button.primary {
+        background: #2a2a31;
+        border-color: #3a3a44;
+      }
+      #time {
+        font-size: clamp(28px, 8vw, 56px);
+        font-weight: 700;
+        letter-spacing: 0.5px;
+      }
+      #endAt {
+        opacity: 0.8;
+      }
+      .done {
+        color: #5af78e;
+      }
+      .muted {
+        opacity: 0.7;
+      }
+      .grow {
+        flex: 1 1 auto;
+      }
+      .progress {
+        width: 100%;
+        height: 10px;
+        background: #1a1a1e;
+        border: 1px solid #22222a;
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .progress > div {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #7aa2ff, #a07aff);
+      }
+      .tiny {
+        font-size: 0.85rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Ice‑Cream 24h Timer</h1>
+        <p class="hint">
+          Start once, close the page, come back later — your countdown stays
+          thanks to <code>localStorage</code>.
+        </p>
+      </header>
+
+      <section class="card">
+        <div class="row">
+          <button id="start24" class="primary">Start 24‑hour Timer</button>
+          <button id="reset">Reset</button>
+          <div class="grow"></div>
+          <label class="tiny muted"
+            >Custom:&nbsp;
+            <input
+              id="hours"
+              type="number"
+              min="1"
+              max="168"
+              value="24"
+              style="width: 84px"
+              aria-label="hours"
+            />
+            h
+          </label>
+          <button id="startCustom">Start</button>
+        </div>
+
+        <div id="time" aria-live="polite">--:--:--</div>
+        <div class="progress" aria-hidden="true"><div id="bar"></div></div>
+        <div id="endAt" class="muted tiny">—</div>
+      </section>
+
+      <section class="card">
+        <strong>Notes</strong>
+        <ul class="tiny muted" style="margin: 0; padding-left: 18px">
+          <li>
+            Timer is saved only on this device/browser (per‑device via
+            localStorage).
+          </li>
+          <li>
+            Works offline after first load. If your device time changes a lot,
+            the remaining time will adjust.
+          </li>
+          <li>
+            Open this page on a friend’s phone: they get their own separate
+            timer.
+          </li>
+        </ul>
+      </section>
+    </main>
+
+    <script>
+      // --- CONFIG ---
+      const STORAGE_KEY = "iceTimerEnd"; // epoch ms of end time
+      const STORAGE_START_KEY = "iceTimerStart"; // for progress
+      const TICK_MS = 250;
+
+      // --- ELEMENTS ---
+      const elTime = document.getElementById("time");
+      const elEndAt = document.getElementById("endAt");
+      const elBar = document.getElementById("bar");
+      const btnStart24 = document.getElementById("start24");
+      const btnReset = document.getElementById("reset");
+      const btnStartCustom = document.getElementById("startCustom");
+      const inputHours = document.getElementById("hours");
+
+      let tickHandle = null;
+
+      // --- HELPERS ---
+      const now = () => Date.now();
+
+      function fmtHMS(ms) {
+        if (ms < 0) ms = 0;
+        const s = Math.floor(ms / 1000);
+        const hh = Math.floor(s / 3600);
+        const mm = Math.floor((s % 3600) / 60);
+        const ss = s % 60;
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+      }
+
+      function fmtEndTime(ts) {
+        if (!ts) return "—";
+        // Show local date+time in a compact friendly way
+        const d = new Date(Number(ts));
+        // e.g., "Ends: Tue, Aug 26 at 18:42"
+        const optsDate = { weekday: "short", month: "short", day: "numeric" };
+        const optsTime = { hour: "2-digit", minute: "2-digit" };
+        return `Ends: ${d.toLocaleDateString(
+          undefined,
+          optsDate
+        )} at ${d.toLocaleTimeString(undefined, optsTime)}`;
+      }
+
+      function getEnd() {
+        const v = localStorage.getItem(STORAGE_KEY);
+        return v ? Number(v) : null;
+      }
+      function getStart() {
+        const v = localStorage.getItem(STORAGE_START_KEY);
+        return v ? Number(v) : null;
+      }
+
+      function setTimer(hours) {
+        const start = now();
+        const end = start + hours * 60 * 60 * 1000;
+        localStorage.setItem(STORAGE_START_KEY, String(start));
+        localStorage.setItem(STORAGE_KEY, String(end));
+        render();
+        startTicking();
+      }
+
+      function clearTimer() {
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(STORAGE_START_KEY);
+        stopTicking();
+        render();
+      }
+
+      function startTicking() {
+        stopTicking();
+        tickHandle = setInterval(render, TICK_MS);
+      }
+      function stopTicking() {
+        if (tickHandle) clearInterval(tickHandle);
+        tickHandle = null;
+      }
+
+      function render() {
+        const end = getEnd();
+        if (!end) {
+          elTime.textContent = "--:--:--";
+          elTime.classList.remove("done");
+          elEndAt.textContent = "No timer running.";
+          elBar.style.width = "0%";
+          return;
+        }
+        const remaining = end - now();
+        const isDone = remaining <= 0;
+        elTime.textContent = isDone ? "Ice cream ready 🎉" : fmtHMS(remaining);
+        elTime.classList.toggle("done", isDone);
+        elEndAt.textContent = fmtEndTime(end);
+
+        // progress bar (from start->end)
+        const start = getStart() ?? end - 24 * 60 * 60 * 1000;
+        const total = Math.max(end - start, 1);
+        const elapsed = Math.min(Math.max(now() - start, 0), total);
+        const pct = isDone ? 100 : (elapsed / total) * 100;
+        elBar.style.width = `${pct}%`;
+
+        if (isDone) stopTicking();
+      }
+
+      // Keep multiple tabs/devices consistent per‑tab (local only)
+      window.addEventListener("storage", (e) => {
+        if (e.key === STORAGE_KEY || e.key === STORAGE_START_KEY) render();
+      });
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) render();
+      });
+
+      // --- UI EVENTS ---
+      btnStart24.addEventListener("click", () => setTimer(24));
+      btnStartCustom.addEventListener("click", () => {
+        const hours = Math.max(
+          1,
+          Math.min(168, Number(inputHours.value) || 24)
+        );
+        setTimer(hours);
+      });
+      btnReset.addEventListener("click", clearTimer);
+
+      // --- INIT ---
+      if (getEnd()) startTicking();
+      render();
+    </script>
+  </body>
+</html>
